@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+.env*
+!.env.example
+*.tsbuildinfo
+.data/
+backend/data/
+__pycache__/
+*.pyc
+.DS_Store

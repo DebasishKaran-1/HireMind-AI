@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>
+    .a { fill: #1d2029; }
+    .b { fill: #3b5fa0; }
+    @media (prefers-color-scheme: dark) {
+      .a { fill: #f3f2ef; }
+      .b { fill: #8fb0ea; }
+    }
+  </style>
+  <polygon class="a" points="17,26 5,17 28,18" />
+  <polygon class="b" points="5,17 22,4 28,18" />
+</svg>
