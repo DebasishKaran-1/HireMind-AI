@@ -42,5 +42,19 @@ export async function initDb(): Promise<void> {
       attempts INTEGER NOT NULL,
       last_sent_at BIGINT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS jobs (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      owner_email TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      team TEXT NOT NULL DEFAULT '',
+      location TEXT NOT NULL DEFAULT '',
+      employment_type TEXT NOT NULL DEFAULT '',
+      required_skills TEXT NOT NULL DEFAULT '[]',
+      status TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
   `);
 }

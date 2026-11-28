@@ -1,13 +1,11 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { useSession } from "next-auth/react";
 import { createUserJob } from "@/lib/store";
 import type { JobStatus } from "@/lib/types";
 
 export function JobForm() {
   const router = useRouter();
-  const { data: session } = useSession();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [team, setTeam] = useState("");
@@ -17,23 +15,28 @@ export function JobForm() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  function save(status: JobStatus) {
+  async function save(status: JobStatus) {
     if (!title.trim() || !description.trim()) { setError("Add a role title and description to continue."); return; }
     setError("");
     setSaving(true);
-    const job = createUserJob(session?.user?.email, {
-      title: title.trim(),
-      description: description.trim(),
-      team: team.trim(),
-      location: location.trim(),
-      employmentType,
-      requiredSkills: skills.split(",").map((item) => item.trim()).filter(Boolean),
-      status
-    });
-    router.push(`/workspace/jobs/${job.id}`);
+    try {
+      const job = await createUserJob({
+        title: title.trim(),
+        description: description.trim(),
+        team: team.trim(),
+        location: location.trim(),
+        employmentType,
+        requiredSkills: skills.split(",").map((item) => item.trim()).filter(Boolean),
+        status
+      });
+      router.push(`/workspace/jobs/${job.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the job. Please try again.");
+      setSaving(false);
+    }
   }
 
-  return <form className="form-card" onSubmit={(event) => { event.preventDefault(); save("Live"); }} noValidate>
+  return <form className="form-card" onSubmit={(event) => { event.preventDefault(); void save("Live"); }} noValidate>
     <div className="form-body">
       <label className="field"><span>Role title</span><input value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Product Designer" aria-invalid={Boolean(error) && !title.trim()} /></label>
       <div className="field-row">
@@ -47,7 +50,7 @@ export function JobForm() {
     </div>
     <div className="form-actions">
       <button type="button" className="text-button" onClick={() => router.back()}>Cancel</button>
-      <button type="button" className="ghost-button" disabled={saving} onClick={() => save("Draft")}>Save as draft</button>
+      <button type="button" className="ghost-button" disabled={saving} onClick={() => void save("Draft")}>Save as draft</button>
       <button className="button" type="submit" disabled={saving}>{saving ? "Publishing…" : "Publish role"} <span>→</span></button>
     </div>
   </form>;

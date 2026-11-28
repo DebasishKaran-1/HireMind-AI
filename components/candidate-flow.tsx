@@ -2,16 +2,34 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { KiraChat } from "@/components/kira-chat";
-import { useJobs } from "@/lib/store";
-import type { ChatMessage } from "@/lib/types";
+import type { ChatMessage, Job } from "@/lib/types";
 
 type Stage = "apply" | "analysing" | "interview" | "complete";
 
 const MIN_ANALYSIS_MS = 1800;
 const RESUME_FLAG = "hiremind.interviewInFlight";
 
+/** Fetches the public, unauthenticated job record behind /jobs/[slug] — anyone with the
+ *  link can load this, including a recruiter's own incognito tab or a candidate who has
+ *  never signed in. undefined = still loading, null = no such live role. */
+function usePublicJob(jobSlug: string) {
+  const [job, setJob] = useState<Job | null | undefined>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    setJob(undefined);
+    fetch(`/api/public/jobs/${encodeURIComponent(jobSlug)}`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => { if (!cancelled) setJob(data); })
+      .catch(() => { if (!cancelled) setJob(null); });
+    return () => { cancelled = true; };
+  }, [jobSlug]);
+
+  return job;
+}
+
 export function CandidateFlow({ jobSlug }: { jobSlug: string }) {
-  const jobs = useJobs();
+  const job = usePublicJob(jobSlug);
   const [stage, setStage] = useState<Stage>("apply");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -22,8 +40,6 @@ export function CandidateFlow({ jobSlug }: { jobSlug: string }) {
   const [error, setError] = useState("");
   const [resumed, setResumed] = useState(false);
   const [applicationId, setApplicationId] = useState<string | null>(null);
-
-  const job = jobs?.find((item) => item.slug === jobSlug && item.status === "Live") ?? null;
 
   useEffect(() => {
     try {
@@ -92,7 +108,7 @@ export function CandidateFlow({ jobSlug }: { jobSlug: string }) {
     }
   }
 
-  if (jobs === null) return <section className="candidate-card"><p className="muted">Loading role…</p></section>;
+  if (job === undefined) return <section className="candidate-card"><p className="muted">Loading role…</p></section>;
   if (!job) return <section className="candidate-card">
     <p className="eyebrow">Role unavailable</p>
     <h1>This role isn&rsquo;t open.</h1>
