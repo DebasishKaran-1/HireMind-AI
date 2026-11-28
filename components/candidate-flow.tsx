@@ -120,13 +120,13 @@ export function CandidateFlow({ jobSlug }: { jobSlug: string }) {
     <div className="application-title">
       <p className="eyebrow">{job.employmentType || "Open role"}</p>
       <h1>{job.title}</h1>
-      {(job.team || job.location || job.employmentType) && (
+      {(job.team || job.location) && (
         <div className="role-meta-pills">
           {job.team && <span className="role-meta-pill">{job.team}</span>}
           {job.location && <span className="role-meta-pill">{job.location}</span>}
-          {job.employmentType && <span className="role-meta-pill">{job.employmentType}</span>}
         </div>
       )}
+      <p className="eyebrow role-description-label">Description</p>
       <p className="role-description">{job.description || "The recruiting team hasn't added a description for this role yet."}</p>
       {job.requiredSkills.length > 0 && (
         <div className="role-skills">

@@ -181,7 +181,7 @@ button.brand { background: none; border: 0; padding: 0; margin: 0; cursor: point
   cursor: pointer;
   transition: background .18s ease;
 }
-.app-shell .button:not(:disabled):hover, .candidate-shell .button:not(:disabled):hover, .home-cta:hover { background: var(--hm-action-hover); transform: none; }
+.app-shell .button:not(.ghost):not(:disabled):hover, .candidate-shell .button:not(.ghost):not(:disabled):hover, .home-cta:hover { background: var(--hm-action-hover); transform: none; }
 .app-shell .button:disabled, .candidate-shell .button:disabled { opacity: .55; cursor: not-allowed; }
 .app-shell .button span, .candidate-shell .button span, .home-cta span { margin: 0; font-size: 15px; line-height: 1; }
 .ghost-button {
@@ -426,6 +426,7 @@ button.brand { background: none; border: 0; padding: 0; margin: 0; cursor: point
 .application-title h1 { font-size: clamp(36px, 4vw, 52px); }
 .application-title p:not(.eyebrow) { margin: 18px 0 0; color: var(--hm-muted); font-size: 16px; line-height: 1.6; }
 .role-meta-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.application-title .role-description-label { margin-top: 18px; }
 .role-meta-pill {
   display: inline-flex;
   align-items: center;
