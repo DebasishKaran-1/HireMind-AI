@@ -18,13 +18,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Enter the verification code." }, { status: 400 });
   }
 
-  const result = verifyPendingSignup(email, code);
+  const result = await verifyPendingSignup(email, code);
   if (!result.ok) {
     return NextResponse.json({ error: REASON_MESSAGES[result.reason] }, { status: 400 });
   }
 
   try {
-    const user = createUserFromHash(result.name, result.email, result.salt, result.passwordHash);
+    const user = await createUserFromHash(result.name, result.email, result.salt, result.passwordHash);
     return NextResponse.json({ ok: true, user }, { status: 201 });
   } catch (err) {
     if (err instanceof Error && err.message === "EMAIL_TAKEN") {

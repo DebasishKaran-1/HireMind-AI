@@ -17,7 +17,7 @@ const handler = NextAuth({
       },
       async authorize(credentials) {
         if (!credentials?.email || !credentials?.password) return null;
-        const user = verifyUser(credentials.email, credentials.password);
+        const user = await verifyUser(credentials.email, credentials.password);
         if (!user) return null;
         return user;
       },
