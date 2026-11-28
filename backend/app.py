@@ -24,16 +24,16 @@ logging.basicConfig(
     force=True,
 )
 
-from .engine import answer_analyzer, interview_engine, job_intelligence, resume_intelligence
-from .engine.evaluation import compute as compute_scores, evidence_strength
-from .engine.interview_engine import QUESTION_TAG_MAP
-from .models import (
+from engine import answer_analyzer, interview_engine, job_intelligence, resume_intelligence
+from engine.evaluation import compute as compute_scores, evidence_strength
+from engine.interview_engine import QUESTION_TAG_MAP
+from models import (
     ApplicationSummary, Competency, CreateApplicationResponse, DecisionRequest,
     EvaluationPayload, EvidenceNote, KiraMessage, JobProfile, RequirementMatch,
     ResumeAnalysisSummary, ResumeExtract, SendMessageRequest, SendMessageResponse,
     StartInterviewRequest, StartInterviewResponse, TranscriptTurn,
 )
-from . import store
+import store
 
 app = FastAPI(title="HireMind AI", version="0.1.0")
 
