@@ -8,6 +8,7 @@ application records live on disk (store.py).
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -37,9 +38,14 @@ import store
 
 app = FastAPI(title="HireMind AI", version="0.1.0")
 
+# Local dev + the deployed frontend are always allowed; ALLOWED_ORIGINS (comma-separated)
+# lets Render add more without another code change if the frontend URL ever changes.
+_allowed_origins = ["http://localhost:3000", "https://hiremind-ai-pzfc.onrender.com"]
+_allowed_origins += [origin.strip() for origin in os.environ.get("ALLOWED_ORIGINS", "").split(",") if origin.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=_allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
