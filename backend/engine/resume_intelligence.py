@@ -468,6 +468,27 @@ def extract_roles(sections: Dict[str, List[str]]) -> List[Dict[str, Any]]:
         line = lines[i]
         if not line.startswith("-") and not line.startswith("•"):
             parts = [p.strip() for p in _HEADER_SPLIT_RE.split(line) if p.strip()]
+            # Some templates print the title/company on one line and the
+            # location + dates on the next (e.g. "Gurugram, India | Jan 2023 -
+            # Present" below "ML Engineer, Acme Corp"). A line made up entirely
+            # of location/date tokens is a continuation of the role above it,
+            # not a new role — otherwise the location becomes its own "role"
+            # titled e.g. "Delhi NCR" and steals the real role's bullets.
+            if roles and parts and all(
+                _looks_like_date(p) or _BARE_YEAR_RE.fullmatch(p or "") or _is_location_token(p)
+                for p in parts
+            ):
+                for p in parts:
+                    if (_looks_like_date(p) or _BARE_YEAR_RE.fullmatch(p or "")) and roles[-1].get("duration") is None:
+                        roles[-1]["duration"] = p
+                j = i + 1
+                while j < len(lines) and (lines[j].startswith("-") or lines[j].startswith("•")):
+                    roles[-1]["bullets"].append(_strip_bullet(lines[j]))
+                    j += 1
+                if roles[-1]["company"] is None and roles[-1].get("product_name") is None and roles[-1]["bullets"]:
+                    roles[-1]["product_name"] = _extract_product_name(roles[-1]["bullets"])
+                i = j
+                continue
             title = _strip_link_label(parts[0] if parts else line)
             company: Optional[str] = None
             duration: Optional[str] = None
