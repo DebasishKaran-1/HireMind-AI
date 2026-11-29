@@ -1,56 +1,71 @@
 """
-File-based application store. One JSON file per application under data/applications.
+Postgres-backed application store. Each application is one row, keyed by id,
+with the full record kept as JSONB (mirrors the shape app.py already builds).
 
-Prototype persistence: single-process, no locking. Replace with a real DB when
-the service moves past one dev machine.
+Previously this wrote one JSON file per application under data/applications.
+Render's free web services have no persistent disk, so every restart or
+redeploy silently wiped all applications — the dashboard's Candidates section
+was reading an empty directory. Uses the same Postgres database as the
+Next.js frontend (DATABASE_URL).
 """
 from __future__ import annotations
 
 import json
+import os
 import uuid
-from pathlib import Path
-from threading import Lock
 from typing import Any, Dict, List, Optional
 
-ROOT = Path(__file__).parent / "data" / "applications"
-_LOCK = Lock()
+import psycopg2
+import psycopg2.extras
 
 
-def _ensure():
-    ROOT.mkdir(parents=True, exist_ok=True)
+def _connect():
+    return psycopg2.connect(os.environ["DATABASE_URL"])
+
+
+def init_db() -> None:
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS applications (
+                id TEXT PRIMARY KEY,
+                job_slug TEXT NOT NULL,
+                data JSONB NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+            CREATE INDEX IF NOT EXISTS applications_job_slug_idx ON applications (job_slug);
+        """)
 
 
 def new_id(prefix: str = "app") -> str:
     return f"{prefix}_{uuid.uuid4().hex[:12]}"
 
 
-def path_for(application_id: str) -> Path:
-    _ensure()
-    return ROOT / f"{application_id}.json"
-
-
 def save(application_id: str, data: Dict[str, Any]) -> None:
-    with _LOCK:
-        path_for(application_id).write_text(json.dumps(data, indent=2, default=str))
+    job_slug = data.get("job", {}).get("slug", "")
+    payload = json.dumps(data, default=str)
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO applications (id, job_slug, data, updated_at)
+            VALUES (%s, %s, %s, now())
+            ON CONFLICT (id) DO UPDATE
+                SET job_slug = EXCLUDED.job_slug, data = EXCLUDED.data, updated_at = now()
+            """,
+            (application_id, job_slug, payload),
+        )
 
 
 def load(application_id: str) -> Optional[Dict[str, Any]]:
-    path = path_for(application_id)
-    if not path.exists(): return None
-    try:
-        return json.loads(path.read_text())
-    except json.JSONDecodeError:
-        return None
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT data FROM applications WHERE id = %s", (application_id,))
+        row = cur.fetchone()
+        return row[0] if row else None
 
 
 def list_by_job(job_slug: str) -> List[Dict[str, Any]]:
-    _ensure()
-    out: List[Dict[str, Any]] = []
-    for path in sorted(ROOT.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
-        try:
-            data = json.loads(path.read_text())
-        except json.JSONDecodeError:
-            continue
-        if data.get("job", {}).get("slug") == job_slug:
-            out.append(data)
-    return out
+    with _connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT data FROM applications WHERE job_slug = %s ORDER BY updated_at DESC",
+            (job_slug,),
+        )
+        return [row[0] for row in cur.fetchall()]

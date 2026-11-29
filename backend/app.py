@@ -3,7 +3,7 @@ HireMind AI FastAPI service.
 
 Wires the existing engine modules into the five endpoints the frontend needs,
 plus /decision for the recruiter evaluation page. Session state is in-memory;
-application records live on disk (store.py).
+application records live in Postgres (store.py).
 """
 from __future__ import annotations
 
@@ -14,8 +14,16 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
+from pathlib import Path
+
+from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+
+# Local dev only: picks up DATABASE_URL from the frontend's own .env.local so
+# both halves of the app share one database without duplicating the secret.
+# On Render, DATABASE_URL is already set as a real env var and this is a no-op.
+load_dotenv(Path(__file__).resolve().parent.parent / ".env.local")
 
 # Set up logging before any engine import so the engines' loggers inherit this.
 logging.basicConfig(
@@ -53,6 +61,11 @@ app.add_middleware(
 
 # Interview sessions live only in memory. A refresh drops them, by design.
 SESSIONS: Dict[str, Dict[str, Any]] = {}
+
+
+@app.on_event("startup")
+def _startup() -> None:
+    store.init_db()
 
 
 def _now_iso() -> str:
