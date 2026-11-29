@@ -1,7 +1,8 @@
 import type { AuthOptions } from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
 import CredentialsProvider from "next-auth/providers/credentials";
-import { verifyUser } from "@/lib/users-store";
+import { verifyUser, findUserByEmail, createUserFromHash } from "@/lib/users-store";
+import crypto from "crypto";
 
 export const authOptions: AuthOptions = {
   providers: [
@@ -29,6 +30,22 @@ export const authOptions: AuthOptions = {
     signIn: "/",
   },
   callbacks: {
+    async signIn({ user, account }) {
+      if (account?.provider === "google" && user.email) {
+        const existing = await findUserByEmail(user.email);
+        if (!existing) {
+          const salt = crypto.randomBytes(16).toString("hex");
+          const randomHash = crypto.randomBytes(32).toString("hex");
+          await createUserFromHash(
+            user.name ?? user.email.split("@")[0],
+            user.email,
+            salt,
+            randomHash
+          );
+        }
+      }
+      return true;
+    },
     async session({ session, token }) {
       return session;
     },
