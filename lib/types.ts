@@ -111,6 +111,21 @@ export interface RequirementMatch {
   toVerify: string | null;
 }
 
+/** Paste/typing-speed signal, computed server-side from composer telemetry.
+ *  A heuristic for the recruiter to weigh, not a verdict. */
+export interface AuthenticitySignal {
+  pastedRatio: number;
+  wpm: number | null;
+  flags: string[];
+}
+
+/** Captured by the composer and sent alongside each candidate reply. */
+export interface AnswerTelemetry {
+  pastedChars: number;
+  typedChars: number;
+  elapsedMs: number | null;
+}
+
 export interface TranscriptTurn {
   id: string;
   role: "hiro" | "candidate";
@@ -118,6 +133,7 @@ export interface TranscriptTurn {
   basedOn?: string | null;
   questionTag?: QuestionTag | null;
   index: number;
+  authenticity?: AuthenticitySignal | null;
 }
 
 export interface EvidenceNote {
@@ -147,4 +163,5 @@ export interface EvaluationPayload {
   gaps: EvidenceNote[];
   decision: Decision;
   privateNote: string | null;
+  authenticitySummary: { flaggedCount: number; withSignal: number };
 }

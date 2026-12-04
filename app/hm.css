@@ -1118,6 +1118,9 @@ button.brand { background: none; border: 0; padding: 0; margin: 0; cursor: point
 .q-communication, .q-role_fit { background: #f0f1f4; color: #5a6677; }
 .q-execution { background: #e7f0e9; color: #2d6b43; }
 .q-clarification { background: #fbf2e4; color: #8a6418; }
+/* Quiet, informational — paste/typing speed on its own isn't evidence of
+   anything; it's only context for a recruiter who's curious. */
+.authenticity-flag { background: #f0f1f4; color: #5a6677; cursor: help; font-weight: 600; }
 
 .evidence-two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .evidence-col-title { margin-top: 0 !important; color: var(--hm-ink); font-size: 13px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }

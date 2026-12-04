@@ -244,6 +244,12 @@ def send_message(req: SendMessageRequest):
     else:
         analysis = answer_analyzer.analyze_answer(req.text)
         scored = answer_analyzer.score_answer(analysis, prior_question_type or "practical_usage")
+    # Paste/typing-speed signal is independent of scoring — surfaced to the
+    # recruiter even on rapport questions, since a pasted Q1 answer is still
+    # worth knowing about.
+    authenticity = answer_analyzer.assess_authenticity(
+        req.telemetry.model_dump() if req.telemetry else None, req.text,
+    )
     index = len(record["transcript"])
     record["transcript"].append({
         "id": candidate_turn_id, "role": "candidate", "text": req.text, "index": index,
@@ -257,6 +263,7 @@ def send_message(req: SendMessageRequest):
         "question_tag": QUESTION_TAG_MAP.get(prior_question_type or "", "role_fit"),
         "analysis": analysis,
         "score": scored,
+        "authenticity": authenticity,
     })
 
     replies_payload = []
@@ -379,7 +386,16 @@ def evaluation(applicationId: str):
                 toVerify="Any practical, academic, or project exposure.",
             ))
 
-    transcript = [TranscriptTurn(**turn) for turn in record.get("transcript", [])]
+    authenticity_by_turn = {
+        meta["candidateTurnId"]: meta["authenticity"]
+        for meta in record.get("turnMetadata", [])
+        if meta.get("authenticity")
+    }
+    transcript = [
+        TranscriptTurn(**turn, authenticity=authenticity_by_turn.get(turn["id"]))
+        for turn in record.get("transcript", [])
+    ]
+    flagged_turns = sum(1 for signal in authenticity_by_turn.values() if signal.get("flags"))
 
     strengths, gaps = [], []
     for meta in record.get("turnMetadata", []):
@@ -417,6 +433,7 @@ def evaluation(applicationId: str):
         gaps=gaps,
         decision=record.get("decision"),
         privateNote=record.get("privateNote"),
+        authenticitySummary={"flaggedCount": flagged_turns, "withSignal": len(authenticity_by_turn)},
     )
 
 

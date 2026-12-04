@@ -1,6 +1,6 @@
 "use client";
 
-import type { ApplicationSummary, Decision, EvaluationPayload, KiraMessage, Job, ResumeAnalysis } from "./types";
+import type { AnswerTelemetry, ApplicationSummary, Decision, EvaluationPayload, KiraMessage, Job, ResumeAnalysis } from "./types";
 
 /**
  * HireMind backend client.
@@ -86,11 +86,11 @@ export const api = {
       body: JSON.stringify({ applicationId }),
     }),
 
-  sendCandidateMessage: (sessionId: string, text: string): Promise<{ replies: KiraMessage[]; done: boolean; evidenceNotes: Array<{ id: string; text: string; confidence: string; transcriptTurnId?: string }> }> =>
+  sendCandidateMessage: (sessionId: string, text: string, telemetry?: AnswerTelemetry): Promise<{ replies: KiraMessage[]; done: boolean; evidenceNotes: Array<{ id: string; text: string; confidence: string; transcriptTurnId?: string }> }> =>
     request("/api/interviews/message", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId, text }),
+      body: JSON.stringify({ sessionId, text, telemetry: telemetry ?? null }),
     }),
 
   /** Backend has no explicit end endpoint for the stub shape; clear locally.

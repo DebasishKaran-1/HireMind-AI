@@ -62,6 +62,13 @@ export function KiraChat({ applicationId, jobTitle, onFinished, onTranscript, on
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const started = useRef(false);
+  // Typing telemetry for the answer currently being composed. Reset after
+  // every send; used only to flag likely-pasted/AI-assisted answers for the
+  // recruiter, never to block or alter the candidate's experience.
+  const telemetryRef = useRef<{ firstKeyAt: number | null; pastedChars: number }>({ firstKeyAt: null, pastedChars: 0 });
+  const markFirstKeystroke = useCallback(() => {
+    if (telemetryRef.current.firstKeyAt == null) telemetryRef.current.firstKeyAt = Date.now();
+  }, []);
 
   const busy = isKiraTyping || isStreaming;
 
@@ -112,11 +119,17 @@ export function KiraChat({ applicationId, jobTitle, onFinished, onTranscript, on
   async function send() {
     const text = draft.trim();
     if (!text || busy || !sessionId) return;
+    const telemetry = {
+      typedChars: text.length,
+      pastedChars: telemetryRef.current.pastedChars,
+      elapsedMs: telemetryRef.current.firstKeyAt != null ? Date.now() - telemetryRef.current.firstKeyAt : null,
+    };
+    telemetryRef.current = { firstKeyAt: null, pastedChars: 0 };
     setDraft("");
     setMessages((list) => [...list, { id: `c_${Date.now()}`, role: "candidate", text }]);
     setIsKiraTyping(true);
 
-    const { replies, done } = await api.sendCandidateMessage(sessionId, text);
+    const { replies, done } = await api.sendCandidateMessage(sessionId, text, telemetry);
     window.setTimeout(() => {
       setIsKiraTyping(false);
       if (done) setClosing(true);
@@ -190,8 +203,13 @@ export function KiraChat({ applicationId, jobTitle, onFinished, onTranscript, on
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
+                  markFirstKeystroke();
                   if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); }
                   else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void send(); }
+                }}
+                onPaste={(event) => {
+                  markFirstKeystroke();
+                  telemetryRef.current.pastedChars += event.clipboardData?.getData("text")?.length ?? 0;
                 }}
                 placeholder="Message Kira"
                 rows={1}
