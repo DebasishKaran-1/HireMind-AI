@@ -75,9 +75,18 @@ class StartInterviewResponse(BaseModel):
     firstMessage: KiraMessage
 
 
+class AnswerTelemetry(BaseModel):
+    """Typing signal captured by the composer, used only to flag possible
+    pasted/AI-assisted answers for the recruiter — never to block a reply."""
+    pastedChars: int = 0
+    typedChars: int = 0
+    elapsedMs: Optional[int] = None
+
+
 class SendMessageRequest(BaseModel):
     sessionId: str
     text: str
+    telemetry: Optional[AnswerTelemetry] = None
 
 
 class SendMessageResponse(BaseModel):
@@ -134,6 +143,7 @@ class TranscriptTurn(BaseModel):
     basedOn: Optional[str] = None
     questionTag: Optional[QuestionTag] = None
     index: int
+    authenticity: Optional[Dict[str, Any]] = None
 
 
 class EvaluationPayload(BaseModel):
@@ -150,6 +160,7 @@ class EvaluationPayload(BaseModel):
     gaps: List[EvidenceNote]
     decision: Optional[str] = None
     privateNote: Optional[str] = None
+    authenticitySummary: Dict[str, Any] = Field(default_factory=dict)
 
 
 class DecisionRequest(BaseModel):

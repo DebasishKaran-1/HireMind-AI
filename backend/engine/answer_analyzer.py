@@ -8,7 +8,7 @@ by question type. `build_skill_evidence` pairs the two for downstream state.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 import re
 
 # -----------------------------------------------------------------------------
@@ -145,6 +145,49 @@ def build_skill_evidence(skill: str, answer: str, analysis: Dict[str, Any], scor
 # -----------------------------------------------------------------------------
 # Public helper
 # -----------------------------------------------------------------------------
+
+# -----------------------------------------------------------------------------
+# Authenticity signals (paste / typing-cadence heuristics)
+# -----------------------------------------------------------------------------
+
+_MIN_CHARS_FOR_SIGNAL = 20     # below this, typing speed is too noisy to flag
+_PASTE_RATIO_THRESHOLD = 0.5   # majority of the answer arrived via one paste
+_FAST_WPM_THRESHOLD = 130      # above typical human sustained typing speed
+_INSTANT_MS_THRESHOLD = 400    # answer appeared almost the instant typing started
+
+
+def assess_authenticity(telemetry: Optional[Dict[str, Any]], answer: str) -> Optional[Dict[str, Any]]:
+    """Turns frontend typing telemetry into recruiter-facing flags.
+
+    Not a lie detector: a fast typist or someone pasting their own prepared
+    notes will also trip these. The point is to surface the signal next to
+    the transcript so a recruiter can weigh it themselves, not to auto-reject
+    anything. Returns None when the client sent no telemetry (older client,
+    or a reply that bypassed the composer) so callers can tell "no signal"
+    apart from "typed cleanly".
+    """
+    if not telemetry:
+        return None
+    typed_chars = max(int(telemetry.get("typedChars") or len(answer)), 1)
+    pasted_chars = max(int(telemetry.get("pastedChars") or 0), 0)
+    elapsed_ms = telemetry.get("elapsedMs")
+
+    paste_ratio = min(pasted_chars / typed_chars, 1.0)
+    wpm = None
+    if elapsed_ms and elapsed_ms > 0:
+        wpm = round((typed_chars / 5) / (elapsed_ms / 60000), 1)
+
+    enough_text = typed_chars >= _MIN_CHARS_FOR_SIGNAL
+    flags: List[str] = []
+    if enough_text and paste_ratio >= _PASTE_RATIO_THRESHOLD:
+        flags.append("pasted")
+    if enough_text and wpm is not None and wpm >= _FAST_WPM_THRESHOLD:
+        flags.append("fast_typing")
+    if enough_text and elapsed_ms is not None and elapsed_ms < _INSTANT_MS_THRESHOLD:
+        flags.append("instant")
+
+    return {"pastedRatio": round(paste_ratio, 2), "wpm": wpm, "flags": flags}
+
 
 def analyze(answer_text: str, question_type: str, skill: str) -> Dict[str, Any]:
     """Return both the raw signals and the skill evidence for a single answer."""

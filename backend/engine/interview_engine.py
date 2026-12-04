@@ -805,9 +805,11 @@ def next_question(state: Dict[str, Any], candidate_text: str) -> Dict[str, Any]:
         else:
             state.setdefault("engine_notes", []).append("LLM unavailable for Q3; used template fallback.")
             follow = {"text": fallback["text"], "based_on": target["based_on"], "question_type": fallback["question_type"]}
-        # Save the Q3 stem/text so Q5 can avoid the same opening/angle.
+        # Save the Q3 stem/text/answer so Q5 can avoid the same opening/angle
+        # and can check the candidate's two follow-up answers for consistency.
         state["_q3_stem"] = _stem_tokens(follow["text"])
         state["_q3_followup_text"] = follow["text"]
+        state["_q3_answer"] = candidate_text
         state["question_index"] = 3
         state["last_target"] = target
         state["last_question_type"] = follow["question_type"]
@@ -884,6 +886,7 @@ def next_question(state: Dict[str, Any], candidate_text: str) -> Dict[str, Any]:
             "bullets": target.get("bullets") or [],
             "prior_answer": candidate_text,
             "other_followup_text": state.get("_q3_followup_text", ""),
+            "other_followup_answer": state.get("_q3_answer", ""),
         })
         if llm_result is not None:
             follow = {"text": llm_result["text"], "based_on": llm_result["based_on"], "question_type": fallback["question_type"]}

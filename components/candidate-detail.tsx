@@ -27,6 +27,12 @@ const CONFIDENCE_LABEL: Record<Confidence, string> = {
   unverified: "Unverified",
 };
 
+const AUTHENTICITY_FLAG_LABEL: Record<string, string> = {
+  pasted: "Pasted",
+  fast_typing: "Typed very fast",
+  instant: "Appeared instantly",
+};
+
 function strengthLabel(score: number | null) {
   if (score == null) return "Interview not completed";
   if (score >= 75) return "Strong evidence";
@@ -180,6 +186,7 @@ export function CandidateDetail({ candidateId }: { candidateId: string }) {
             <div className="eval-turn-head">
               <span>{turn.role === "hiro" ? "Kira" : candidate.name}</span>
               {turn.role === "hiro" && turn.questionTag && <em className={`q-tag q-${turn.questionTag}`}>{turn.questionTag.replace("_", " ")}</em>}
+              {turn.role === "candidate" && turn.authenticity?.flags?.map((flag) => <em key={flag} className="q-tag authenticity-flag" title={`Pasted ratio ${Math.round(turn.authenticity!.pastedRatio * 100)}%${turn.authenticity!.wpm != null ? `, ~${turn.authenticity!.wpm} wpm` : ""}`}>{AUTHENTICITY_FLAG_LABEL[flag] ?? flag}</em>)}
             </div>
             <p>{turn.text}</p>
             {turn.role === "hiro" && turn.basedOn && <p className={`kira-based-on${turn.basedOn === "Resume could not be parsed" ? " kira-based-on-alert" : ""}`}>Based on: {turn.basedOn}</p>}
