@@ -25,7 +25,14 @@ export function useJobApplications(jobSlug: string | undefined) {
     void load();
     const onFocus = () => void load();
     window.addEventListener("focus", onFocus);
-    return () => { alive.current = false; window.removeEventListener("focus", onFocus); };
+    // Poll so the score leaderboard updates as interviews finish, without
+    // needing a manual refresh or window refocus.
+    const interval = window.setInterval(() => void load(), 15_000);
+    return () => {
+      alive.current = false;
+      window.removeEventListener("focus", onFocus);
+      window.clearInterval(interval);
+    };
   }, [load]);
 
   return { ...state, refresh: load };

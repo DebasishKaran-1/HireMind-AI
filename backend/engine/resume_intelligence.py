@@ -221,9 +221,129 @@ def clean_resume_text(text: str) -> str:
     text = text.replace("•", "-").replace("▪", "-").replace("●", "-")
     text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]", " ", text)
     text = re.sub(r"[ \t]+", " ", text)
+    text = _repair_ligature_gaps(text)
     text = re.sub(r" +\n", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
+
+
+# -----------------------------------------------------------------------------
+# Ligature-gap repair
+# -----------------------------------------------------------------------------
+#
+# Some résumé PDFs embed a subset font where the "ffi"/"fi"/etc. ligature glyph
+# has no ToUnicode mapping. PyMuPDF then extracts *nothing* for that glyph but
+# still leaves the space that used to separate it from its neighbors, so e.g.
+# "Office" arrives as two already-broken fragments "O" and "ce" with a bare
+# space between them — before any string-replace of ours ever runs, there is
+# no ligature codepoint left to replace (unlike the ﬃ/ﬄ case handled above).
+#
+# This is a bounded heuristic fix, not a full PDF-glyph-level fix: it can only
+# repair *interior* ligature drops in words on the curated list below (e.g.
+# "o ce" -> "Office"). A ligature dropped at the very end of a word (e.g.
+# "staff" -> "sta" + next word) is undetectable in principle — the stray space
+# becomes identical to a real word boundary once whitespace is normalized.
+_LIGATURE_GLYPHS = ["ffi", "ffl", "ff", "fi", "fl", "ft"]
+
+_LIGATURE_COMMON_WORDS = [
+    "office", "offices", "officer", "officers",
+    "staffing", "staffer", "staffed",
+    "effort", "efforts", "effective", "effectively", "ineffective",
+    "efficient", "efficiently", "inefficient", "efficiency", "inefficiency",
+    "sufficient", "insufficient", "sufficiently",
+    "significant", "significantly", "insignificant",
+    "difficult", "difficulty", "difficulties",
+    "affect", "affects", "affected", "unaffected",
+    "afford", "affordable", "affordability",
+    "offer", "offers", "offered", "offering",
+    "profile", "profiles", "profiled",
+    "confident", "confidence", "confidently",
+    "influence", "influenced", "influential", "influencer",
+    "traffic",
+    "fulfill", "fulfilled", "fulfilling", "fulfillment",
+    "qualify", "qualified", "qualification", "qualifications",
+    "classify", "classified", "classification",
+    "workflow", "workflows",
+    "flagship",
+    "reflect", "reflects", "reflected", "reflection",
+    "shift", "shifted", "shifting",
+    "draft", "drafted", "drafting",
+    "software",
+    "benefit", "benefits", "benefited",
+    "finance", "financial", "financially",
+    "confirm", "confirmed", "confirmation",
+    "identify", "identified", "identification",
+    "justify", "justified", "justification",
+    "satisfy", "satisfied", "satisfaction",
+    "fluent", "fluently", "fluency",
+]
+
+
+def _build_ligature_lookup() -> Dict[str, str]:
+    """Pre-compute broken_two_fragment_form -> original_word for every way a
+    ligature glyph could have been dropped from a common word. Only keep a
+    mapping when at least one fragment is <=3 chars — that short-fragment
+    signature is what distinguishes "a word that lost a glyph" from "two
+    ordinary words that happen to sit next to each other"."""
+    lookup: Dict[str, str] = {}
+    for word in _LIGATURE_COMMON_WORDS:
+        lw = word.lower()
+        for lig in _LIGATURE_GLYPHS:
+            start = lw.find(lig)
+            while start != -1:
+                frag1, frag2 = lw[:start], lw[start + len(lig):]
+                if frag1 and frag2 and (len(frag1) <= 3 or len(frag2) <= 3):
+                    lookup[f"{frag1} {frag2}"] = lw
+                start = lw.find(lig, start + 1)
+    return lookup
+
+
+_LIGATURE_BROKEN_LOOKUP = _build_ligature_lookup()
+_WORD_RE = re.compile(r"[A-Za-z]+")
+
+
+def _capitalize_like(fixed: str, frag1: str) -> str:
+    if frag1.isupper() and len(frag1) > 1:
+        return fixed.upper()
+    if frag1[:1].isupper():
+        return fixed[:1].upper() + fixed[1:]
+    return fixed
+
+
+def _repair_ligature_gaps(text: str) -> str:
+    """Rejoin adjacent word pairs that match a known broken-ligature form.
+
+    A plain `re.sub` over a two-word pattern won't do here: non-overlapping
+    regex scanning can consume the wrong neighbor first (e.g. "As Founder"
+    matches and is consumed before "O ce" is ever considered, since the scan
+    resumes right after "Founder"), silently skipping the exact pair we need.
+    Walking the word tokens directly and only advancing past a pair once it
+    is actually merged avoids that.
+    """
+    tokens = list(_WORD_RE.finditer(text))
+    if len(tokens) < 2:
+        return text
+
+    out: List[str] = []
+    last_end = 0
+    i = 0
+    while i < len(tokens):
+        a = tokens[i]
+        out.append(text[last_end:a.start()])
+        if i + 1 < len(tokens):
+            b = tokens[i + 1]
+            if text[a.end():b.start()] == " ":
+                fixed = _LIGATURE_BROKEN_LOOKUP.get(f"{a.group().lower()} {b.group().lower()}")
+                if fixed:
+                    out.append(_capitalize_like(fixed, a.group()))
+                    last_end = b.end()
+                    i += 2
+                    continue
+        out.append(a.group())
+        last_end = a.end()
+        i += 1
+    out.append(text[last_end:])
+    return "".join(out)
 
 
 def _looks_like_date(line: str) -> bool:

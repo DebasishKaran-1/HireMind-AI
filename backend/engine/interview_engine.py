@@ -1,23 +1,42 @@
 """
-Interview engine — fixed 5-question contract.
+Interview engine — fixed 6-question contract, LLM-phrased with a template fallback.
 
 Every interview follows exactly this sequence:
 
-  Q1  Skill opener on a matched required skill (or aspirational if none).
-  Q2  Core question on the most-bulleted project.
-  Q3  Follow-up on Q2 (same project, first unused ladder rung).
-  Q4  Core question on the most-effective role (not same subject as Q2).
-  Q5  Follow-up on Q4 (same role, first unused ladder rung).
+  Q1  What interests the candidate about this role (LLM; may weave in a matched skill).
+  Q2  Core question on the most-bulleted project (LLM, grounded in that project's own bullets).
+  Q3  Follow-up on Q2, grounded in the candidate's own Q2 answer (LLM).
+  Q4  Core question on the most-effective role/experience (not same subject as Q2) (LLM).
+  Q5  Follow-up on Q4, grounded in the candidate's own Q4 answer (LLM).
+  Q6  Static closing "anything else?" question (not LLM-generated, not scored).
 
-After Q5 the closing message fires and done=True.
+After Q6 the closing message fires and done=True.
+
+Each LLM-phrased question (Q1-Q5) is generated via Groq
+(see llm_question_gen.generate_question); if that fails or no API key is
+configured, it falls back to the original deterministic template functions
+below (_q1_question/_q2_question/_q4_question/_pick_followup_rung), and an
+engine_notes entry records that the fallback was used.
+
+Target *selection* (which skill/project/role to ask about) is unchanged from
+the original template-only engine and is never LLM-driven — only the
+question *phrasing* is.
 
 Graceful degradation:
   • No matched skill for Q1  → aspirational question on top required skill.
   • No project for Q2        → best role asked in project style; engine_notes records it.
   • No separate role for Q4  → second-best project; engine_notes records it.
+  • LLM unavailable/invalid  → falls back to the template question; engine_notes records it.
+
+Q1 and Q6 are rapport/wrap-up questions, not competency evidence — their
+targets carry skip_scoring=True so they never feed skill_evidence or the
+recruiter-facing competency scorecard (see _score_candidate_answer below,
+and the mirrored guard in app.py's send_message route).
 
 Subjects in question text are always ≤60 chars.
-basedOn captions are always ≤80 chars.
+basedOn captions are always ≤80 chars. Question text itself has no hard
+length cap for LLM output (rejected and replaced by the template fallback
+if absurdly long, rather than truncated mid-sentence).
 """
 from __future__ import annotations
 
@@ -26,6 +45,7 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from . import llm_question_gen
 from .answer_analyzer import analyze_answer, build_skill_evidence, score_answer
 from .job_intelligence import compose_description, normalize_skill, plan_interview
 
@@ -192,6 +212,7 @@ def _pick_q1_skill(
             "based_on": f"Skill: {_shorten(skill_name, 60)} matches role requirement",
             "objective": "practical_usage",
             "matched": True,
+            "skip_scoring": True,
         }
         return target, None
 
@@ -208,6 +229,7 @@ def _pick_q1_skill(
             "based_on": f"Skill: {_shorten(req_name, 50)} required by role, no direct résumé match",
             "objective": "practical_usage",
             "matched": False,
+            "skip_scoring": True,
         }
         return target, fallback_note
 
@@ -221,6 +243,7 @@ def _pick_q1_skill(
         "based_on": "No required skills defined",
         "objective": "role_fit",
         "matched": False,
+        "skip_scoring": True,
     }
     return target, fallback_note
 
@@ -511,7 +534,7 @@ def create_initial_state(
         "skipped_sections": [],
         "max_key_attempts": 1,
         "max_followups_per_question": 1,
-        "max_main_questions": 5,
+        "max_main_questions": 6,
     }
 
     if _DEBUG:
@@ -578,6 +601,9 @@ def _fold_evidence(state: Dict[str, Any], new_evidence: Dict[str, Any]) -> None:
 def _score_candidate_answer(state: Dict[str, Any], target: Dict[str, Any], candidate_text: str) -> List[Dict[str, Any]]:
     """Score the candidate's answer and return evidence_notes for app.py."""
     if not target or not candidate_text.strip():
+        return []
+    if target.get("skip_scoring"):
+        # Rapport/wrap-up questions (Q1, Q6) are not competency evidence.
         return []
     key = target["key"]
     qtype = state.get("last_question_type") or "practical_usage"
@@ -661,7 +687,18 @@ def first_question(resume_analysis: Dict[str, Any], job: Dict[str, Any]) -> Dict
     state = create_initial_state(resume_analysis, job)
     target = state["q1_target"]
 
-    q = _q1_question(target)
+    fallback = _q1_question(target)
+    llm_result = llm_question_gen.generate_question("q1_role_interest", {
+        "job_title": job.get("title", "the role"),
+        "job_description": job.get("description", ""),
+        "skill_label": target.get("skill", ""),
+        "matched": target.get("matched", False),
+    })
+    if llm_result is not None:
+        q = {"text": llm_result["text"], "based_on": llm_result["based_on"], "question_type": fallback["question_type"]}
+    else:
+        state.setdefault("engine_notes", []).append("LLM unavailable for Q1; used template fallback.")
+        q = {"text": fallback["text"], "based_on": target["based_on"], "question_type": fallback["question_type"]}
     state["question_index"] = 1
     state["last_target"] = target
     state["last_question_type"] = q["question_type"]
@@ -679,7 +716,7 @@ def first_question(resume_analysis: Dict[str, Any], job: Dict[str, Any]) -> Dict
         "state": state,
         "message": {
             "text": q["text"],
-            "basedOn": target["based_on"],
+            "basedOn": q["based_on"],
             "questionTag": _question_tag(q["question_type"]),
             "questionIndex": 1,
         },
@@ -721,7 +758,18 @@ def next_question(state: Dict[str, Any], candidate_text: str) -> Dict[str, Any]:
                 "based_on": "No résumé content available",
                 "objective": "role_fit",
             }
-        q = _q2_question(target)
+        fallback = _q2_question(target)
+        llm_result = llm_question_gen.generate_question("q2_project", {
+            "job_title": state.get("job_title", "the role"),
+            "target_label": target.get("label") or target.get("title") or "",
+            "bullets": target.get("bullets") or [],
+            "tech_used": target.get("tech_used") or [],
+        })
+        if llm_result is not None:
+            q = {"text": llm_result["text"], "based_on": llm_result["based_on"], "question_type": fallback["question_type"]}
+        else:
+            state.setdefault("engine_notes", []).append("LLM unavailable for Q2; used template fallback.")
+            q = {"text": fallback["text"], "based_on": target["based_on"], "question_type": fallback["question_type"]}
         state["question_index"] = 2
         state["last_target"] = target
         state["last_question_type"] = q["question_type"]
@@ -735,7 +783,7 @@ def next_question(state: Dict[str, Any], candidate_text: str) -> Dict[str, Any]:
             "done": False,
             "message": {
                 "text": q["text"],
-                "basedOn": target["based_on"],
+                "basedOn": q["based_on"],
                 "questionTag": _question_tag(q["question_type"]),
                 "questionIndex": 2,
             },
@@ -743,11 +791,23 @@ def next_question(state: Dict[str, Any], candidate_text: str) -> Dict[str, Any]:
         }
 
     if qi == 2:
-        # Q3 — follow-up on Q2
+        # Q3 — follow-up on Q2, grounded in the candidate's own Q2 answer.
         target = state["q2_target"]
-        follow = _pick_followup_rung(target, candidate_text)
-        # Save the Q3 stem so Q5 can avoid the same opening.
+        fallback = _pick_followup_rung(target, candidate_text)
+        llm_result = llm_question_gen.generate_question("q3_followup", {
+            "job_title": state.get("job_title", "the role"),
+            "target_label": target.get("label") or target.get("title") or "",
+            "bullets": target.get("bullets") or [],
+            "prior_answer": candidate_text,
+        })
+        if llm_result is not None:
+            follow = {"text": llm_result["text"], "based_on": llm_result["based_on"], "question_type": fallback["question_type"]}
+        else:
+            state.setdefault("engine_notes", []).append("LLM unavailable for Q3; used template fallback.")
+            follow = {"text": fallback["text"], "based_on": target["based_on"], "question_type": fallback["question_type"]}
+        # Save the Q3 stem/text so Q5 can avoid the same opening/angle.
         state["_q3_stem"] = _stem_tokens(follow["text"])
+        state["_q3_followup_text"] = follow["text"]
         state["question_index"] = 3
         state["last_target"] = target
         state["last_question_type"] = follow["question_type"]
@@ -755,13 +815,13 @@ def next_question(state: Dict[str, Any], candidate_text: str) -> Dict[str, Any]:
         state["questions_asked"] += 1
         state["followups_asked"] += 1
         if _DEBUG:
-            logger.info("[INTERVIEW_ENGINE] Q3 (followup on Q2): rung=%r label=%r", follow["rung"], target.get("label"))
+            logger.info("[INTERVIEW_ENGINE] Q3 (followup on Q2): label=%r", target.get("label"))
         return {
             "state": state,
             "done": False,
             "message": {
                 "text": follow["text"],
-                "basedOn": target["based_on"],
+                "basedOn": follow["based_on"],
                 "questionTag": _question_tag(follow["question_type"], is_followup=True),
                 "questionIndex": 3,
             },
@@ -780,7 +840,17 @@ def next_question(state: Dict[str, Any], candidate_text: str) -> Dict[str, Any]:
                 "based_on": "No résumé content available",
                 "objective": "role_fit",
             }
-        q = _q4_question(target)
+        fallback = _q4_question(target)
+        llm_result = llm_question_gen.generate_question("q4_experience", {
+            "job_title": state.get("job_title", "the role"),
+            "role_label": target.get("label") or target.get("role_title") or "",
+            "bullets": target.get("bullets") or [],
+        })
+        if llm_result is not None:
+            q = {"text": llm_result["text"], "based_on": llm_result["based_on"], "question_type": fallback["question_type"]}
+        else:
+            state.setdefault("engine_notes", []).append("LLM unavailable for Q4; used template fallback.")
+            q = {"text": fallback["text"], "based_on": target["based_on"], "question_type": fallback["question_type"]}
         state["question_index"] = 4
         state["last_target"] = target
         state["last_question_type"] = q["question_type"]
@@ -794,7 +864,7 @@ def next_question(state: Dict[str, Any], candidate_text: str) -> Dict[str, Any]:
             "done": False,
             "message": {
                 "text": q["text"],
-                "basedOn": target["based_on"],
+                "basedOn": q["based_on"],
                 "questionTag": _question_tag(q["question_type"]),
                 "questionIndex": 4,
             },
@@ -802,11 +872,24 @@ def next_question(state: Dict[str, Any], candidate_text: str) -> Dict[str, Any]:
         }
 
     if qi == 4:
-        # Q5 — follow-up on Q4; avoid the same 6-token stem Q3 used.
+        # Q5 — follow-up on Q4, grounded in the candidate's own Q4 answer;
+        # avoid the same 6-token stem/angle Q3 used.
         target = state["q4_target"]
         q3_stem = state.get("_q3_stem")
         exclude = {q3_stem} if q3_stem else set()
-        follow = _pick_followup_rung(target, candidate_text, exclude_stems=exclude)
+        fallback = _pick_followup_rung(target, candidate_text, exclude_stems=exclude)
+        llm_result = llm_question_gen.generate_question("q5_followup", {
+            "job_title": state.get("job_title", "the role"),
+            "role_label": target.get("label") or target.get("role_title") or "",
+            "bullets": target.get("bullets") or [],
+            "prior_answer": candidate_text,
+            "other_followup_text": state.get("_q3_followup_text", ""),
+        })
+        if llm_result is not None:
+            follow = {"text": llm_result["text"], "based_on": llm_result["based_on"], "question_type": fallback["question_type"]}
+        else:
+            state.setdefault("engine_notes", []).append("LLM unavailable for Q5; used template fallback.")
+            follow = {"text": fallback["text"], "based_on": target["based_on"], "question_type": fallback["question_type"]}
         state["question_index"] = 5
         state["last_target"] = target
         state["last_question_type"] = follow["question_type"]
@@ -814,22 +897,58 @@ def next_question(state: Dict[str, Any], candidate_text: str) -> Dict[str, Any]:
         state["questions_asked"] += 1
         state["followups_asked"] += 1
         if _DEBUG:
-            logger.info("[INTERVIEW_ENGINE] Q5 (followup on Q4): rung=%r label=%r", follow["rung"], target.get("label"))
+            logger.info("[INTERVIEW_ENGINE] Q5 (followup on Q4): label=%r", target.get("label"))
         return {
             "state": state,
             "done": False,
             "message": {
                 "text": follow["text"],
-                "basedOn": target["based_on"],
+                "basedOn": follow["based_on"],
                 "questionTag": _question_tag(follow["question_type"], is_followup=True),
                 "questionIndex": 5,
             },
             "evidence_notes": evidence_notes,
         }
 
-    # qi == 5 (or beyond): interview complete.
+    if qi == 5:
+        # Q6 — static closing question. Not LLM-generated (no personalization
+        # payoff justifies another network round-trip for a wrap-up ask) and
+        # not scored (skip_scoring=True; a rapport/wrap-up question, not
+        # competency evidence).
+        target = {
+            "kind": "closer",
+            "key": "q6::closer",
+            "label": "closing",
+            "based_on": "Wrap-up",
+            "objective": "communication",
+            "skip_scoring": True,
+        }
+        text = (
+            "Is there anything about your background or this role we haven't "
+            "covered that you'd like to add before we wrap up?"
+        )
+        state["question_index"] = 6
+        state["last_target"] = target
+        state["last_question_type"] = "closer"
+        state["last_question_text"] = text
+        state["questions_asked"] += 1
+        if _DEBUG:
+            logger.info("[INTERVIEW_ENGINE] Q6 (closer)")
+        return {
+            "state": state,
+            "done": False,
+            "message": {
+                "text": text,
+                "basedOn": target["based_on"],
+                "questionTag": "communication",
+                "questionIndex": 6,
+            },
+            "evidence_notes": evidence_notes,
+        }
+
+    # qi == 6 (or beyond): interview complete.
     state["status"] = "complete"
-    notes = list(state.get("prefill_notes") or [])
+    notes = list(state.get("prefill_notes") or []) + list(state.get("engine_notes") or [])
     state["engine_notes"] = notes
     if _DEBUG:
         logger.info(

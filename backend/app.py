@@ -235,8 +235,15 @@ def send_message(req: SendMessageRequest):
 
     # Append candidate turn to transcript, with analysis metadata we score later.
     candidate_turn_id = _new_msg_id()
-    analysis = answer_analyzer.analyze_answer(req.text)
-    scored = answer_analyzer.score_answer(analysis, prior_question_type or "practical_usage")
+    if prior_target.get("skip_scoring"):
+        # Rapport/wrap-up questions (Q1, Q6) are not competency evidence —
+        # scoring them would silently drag down the recruiter-facing
+        # competency scorecard with a meaningless 0. evaluation.compute()
+        # already skips turns with score=None.
+        analysis, scored = None, None
+    else:
+        analysis = answer_analyzer.analyze_answer(req.text)
+        scored = answer_analyzer.score_answer(analysis, prior_question_type or "practical_usage")
     index = len(record["transcript"])
     record["transcript"].append({
         "id": candidate_turn_id, "role": "candidate", "text": req.text, "index": index,

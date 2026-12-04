@@ -153,8 +153,8 @@ export function KiraChat({ applicationId, jobTitle, onFinished, onTranscript, on
               <KiraAvatar size={28} />
               <div>
                 <p className="turn-name">Kira</p>
-                {message.questionIndex != null && message.questionIndex >= 1 && message.questionIndex <= 5 && (
-                  <p className="kira-q-counter">Question {message.questionIndex} of 5</p>
+                {message.questionIndex != null && message.questionIndex >= 1 && message.questionIndex <= 6 && (
+                  <p className="kira-q-counter">Question {message.questionIndex} of 6</p>
                 )}
                 {message.streamed
                   ? <p className="kira-text">{message.text}</p>

@@ -47,7 +47,7 @@ export function JobDetail({ jobId }: { jobId: string }) {
 
   const [query, setQuery] = useState("");
   const [strength, setStrength] = useState<StrengthFilter>("all");
-  const [sort, setSort] = useState<SortKey>("recent");
+  const [sort, setSort] = useState<SortKey>("score");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -144,7 +144,11 @@ export function JobDetail({ jobId }: { jobId: string }) {
 
     <section className="panel candidates-panel">
       <div className="panel-heading">
-        <div><p className="eyebrow">Candidates</p><h2>Applicants for this role</h2></div>
+        <div>
+          <p className="eyebrow">Candidates</p>
+          <h2>Applicants for this role</h2>
+          {sort === "score" && <p className="muted small">Ranked by interview score, highest first &mdash; updates automatically as interviews finish.</p>}
+        </div>
       </div>
 
       <div className="toolbar" role="toolbar" aria-label="Candidate list controls">
@@ -196,13 +200,14 @@ export function JobDetail({ jobId }: { jobId: string }) {
                 <span>Status</span>
                 <span />
               </div>
-              {filtered.map((item) => {
+              {filtered.map((item, index) => {
                 const checked = selected.has(item.applicationId);
                 return <div key={item.applicationId} className={`candidate-grid-row${checked ? " selected" : ""}`}>
                   <label className="checkbox-cell" aria-label={`Select ${item.candidateName}`}>
                     <input type="checkbox" checked={checked} onChange={() => toggle(item.applicationId)} />
                   </label>
                   <Link href={`/workspace/candidates/${item.applicationId}`} className="person-link">
+                    {sort === "score" && <span className="candidate-rank" aria-label={`Rank ${index + 1}`}>{index + 1}</span>}
                     <span className="avatar">{initialsOf(item.candidateName)}</span>
                     <span>
                       <strong>{item.candidateName}</strong>
