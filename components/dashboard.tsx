@@ -73,8 +73,12 @@ export function Dashboard() {
       live: jobs.filter((job) => job.status === "Live").length,
       drafts: jobs.filter((job) => job.status === "Draft").length,
       applicants: applicants.length,
-      interviewing: applicants.filter((item) => item.interviewStatus === "in_progress").length,
-      ready: applicants.filter((item) => item.interviewStatus === "completed" && !item.decision).length,
+      // "Next interview" means another round is pending, so it's still part of
+      // the interview pipeline even though this AI interview session is done.
+      interviewing: applicants.filter((item) => item.interviewStatus === "in_progress" || item.decision === "next_interview").length,
+      // "Keep under review" is explicitly unresolved — still awaiting a final
+      // call. Only shortlist/reject are settled enough to drop from the count.
+      ready: applicants.filter((item) => item.interviewStatus === "completed" && (!item.decision || item.decision === "keep_under_review")).length,
     };
   }, [jobs, applicants]);
 
